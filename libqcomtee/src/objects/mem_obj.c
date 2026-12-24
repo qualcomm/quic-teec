@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include <sys/mman.h>
 #include <linux/tee.h>
@@ -104,6 +105,61 @@ int qcomtee_memory_object_alloc(size_t size, struct qcomtee_object *root,
 	qcomtee_mem->mem_info.addr = addr;
 	qcomtee_mem->mem_info.size = data.size;
 	qcomtee_mem->type = QCOMTEE_MEMORY_TEE_ALLOC;
+	/* Keep a copy of root object; released in qcomtee_object_refs_dec. */
+	qcomtee_object_refs_inc(root);
+	qcomtee_mem->object.root = root;
+
+	*object = &qcomtee_mem->object;
+
+	return 0;
+
+err_release:
+	qcomtee_memory_object_release(&qcomtee_mem->object);
+
+	return -1;
+}
+
+int qcomtee_memory_object_register(int dmabuf_fd, struct qcomtee_object *root,
+				   struct qcomtee_object **object)
+{
+	struct root_object *root_object = ROOT_OBJECT(root);
+	struct tee_ioctl_shm_register_fd_data data;
+	struct qcomtee_memory *qcomtee_mem;
+	int fd;
+
+	if (dmabuf_fd < 0 || !root || !object)
+		return -1;
+
+	qcomtee_mem = qcomtee_memory_alloc();
+	if (!qcomtee_mem)
+		return -1;
+
+	memset(&data, 0, sizeof(data));
+	data.fd = dmabuf_fd;
+	data.size = 0;
+	data.flags = 0;
+	data.id = 0;
+	/*
+	 * On success the driver returns an fd that owns the tee_shm; closing it
+	 * (see qcomtee_memory_release) drops the shm. dmabuf_fd stays with the
+	 * caller.
+	 */
+	fd = root_object->tee_call(root_object->fd, TEE_IOC_SHM_REGISTER_FD,
+				   &data);
+	if (fd < 0)
+		goto err_release;
+
+	/* Assign TEE shm. */
+	qcomtee_mem->object.tee_object_id = data.id;
+	qcomtee_mem->fd = fd;
+
+	/*
+	 * No mmap: a protected buffer must not be touched by the CPU, so there
+	 * is no userspace address for this kind of memory object.
+	 */
+	qcomtee_mem->mem_info.addr = NULL;
+	qcomtee_mem->mem_info.size = data.size;
+	qcomtee_mem->type = QCOMTEE_MEMORY_TEE_REGISTER;
 	/* Keep a copy of root object; released in qcomtee_object_refs_dec. */
 	qcomtee_object_refs_inc(root);
 	qcomtee_mem->object.root = root;
