@@ -60,6 +60,26 @@ int qcomtee_object_credentials_init(struct qcomtee_object *root,
 int qcomtee_memory_object_alloc(size_t size, struct qcomtee_object *root,
 				struct qcomtee_object **object);
 
+/**
+ * @brief Register an existing dma-buf as a memory object.
+ *
+ * Wraps a dma-buf (for example a buffer allocated from a protected DMA heap)
+ * as a memory object using TEE_IOC_SHM_REGISTER_FD. Unlike
+ * @ref qcomtee_memory_object_alloc, no memory is allocated or mapped in
+ * userspace; @ref qcomtee_memory_object_addr returns NULL for such objects.
+ *
+ * The caller keeps ownership of @p dmabuf_fd and may close it after this call.
+ * The returned object should be released using
+ * @ref qcomtee_memory_object_release.
+ *
+ * @param dmabuf_fd dma-buf file descriptor.
+ * @param root The root object to which this object belongs.
+ * @param object Memory object.
+ * @return On success, returns 0; Otherwise, returns -1.
+ */
+int qcomtee_memory_object_register(int dmabuf_fd, struct qcomtee_object *root,
+				   struct qcomtee_object **object);
+
 void *qcomtee_memory_object_addr(struct qcomtee_object *object);
 size_t qcomtee_memory_object_size(struct qcomtee_object *object);
 
